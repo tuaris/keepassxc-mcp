@@ -1,10 +1,11 @@
 <?php
 /**
- * KeePassXC MCP Server - newline-framed JSON socket transport.
+ * KeePassXC MCP Server - stream-framed JSON socket transport.
  *
  * Connects to a Unix domain socket or TCP endpoint and exchanges JSON
- * objects. Reads accumulate bytes until a complete JSON object decodes,
- * with a hard deadline per response and a bounded message size.
+ * objects. Reads parse concatenated JSON object frames incrementally,
+ * retain leftover bytes for the next read, and enforce a hard deadline per
+ * response plus a bounded message size.
  *
  * @package    KeePassXCMcp
  * @copyright  2026 Daniel Morante
