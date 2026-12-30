@@ -1,0 +1,5 @@
+<?php
+/**
+ * Optional local PHP overrides loaded by system/bootstrap.inc.php after
+ * system/app.conf.php. Copy to config/local.conf.php for local additions.
+ */

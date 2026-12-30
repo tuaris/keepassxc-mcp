@@ -1,0 +1,166 @@
+#!/usr/bin/env php
+<?php
+/**
+ * KeePassXC MCP Server - stdio Entry Point
+ *
+ * Exposes KeePassXC browser integration operations over the Model Context
+ * Protocol stdio transport.
+ *
+ * Usage:
+ *   php bin/keepassxc-mcp
+ *
+ * Environment:
+ *   KEEPASSXC_HOST             TCP host (enables TCP mode)
+ *   KEEPASSXC_PORT             TCP port (default 19455)
+ *   KEEPASSXC_SOCKET           Unix socket path (auto-detected when omitted)
+ *   KEEPASSXC_IDENTITY         Identity file path (default ~/.local/share/keepassxc-mcp/identity.json)
+ *   KEEPASSXC_TIMEOUT          Response timeout in milliseconds (default 30000)
+ *   KEEPASSXC_MCP_LOG          Log file path (enables durable file logging)
+ *   KEEPASSXC_MCP_LOG_LEVEL    debug|info|error (default: debug)
+ *   KEEPASSXC_MCP_LOG_STDERR   Mirror log lines to STDERR (default: off)
+ *   KEEPASSXC_MCP_IO_MODE      auto|reactor|blocking (default: auto)
+ *
+ * CLI flags:
+ *   --version              Print version and exit
+ *   --help                 Print usage and exit
+ *   --log=PATH             Log file path
+ *   --log-level=LEVEL      debug|info|error
+ *   --log-stderr[=BOOL]    Mirror log lines to STDERR
+ *   --io-mode=MODE         auto|reactor|blocking
+ *   --identity=PATH        Identity file path
+ *
+ * @package    KeePassXCMcp
+ * @author     Daniel Morante
+ * @copyright  2026 Daniel Morante
+ * @license    BSD-2-Clause
+ */
+
+$versionFlags = ['--version', '-v', 'version', '-V'];
+if (isset($argv[1]) && in_array($argv[1], $versionFlags, true)) {
+	require_once dirname(__DIR__) . '/system/app.conf.php';
+	echo APPLICATION_NAME . ' ' . APPLICATION_VERSION . "\n";
+	exit(0);
+}
+
+if (isset($argv[1]) && in_array($argv[1], ['--help', '-h'], true)) {
+	echo "Usage: php bin/keepassxc-mcp [options]\n\n";
+	echo "Options:\n";
+	echo "  --log=PATH             Log file path (KEEPASSXC_MCP_LOG)\n";
+	echo "  --log-level=LEVEL      debug|info|error (KEEPASSXC_MCP_LOG_LEVEL)\n";
+	echo "  --log-stderr[=BOOL]    Mirror log lines to STDERR (KEEPASSXC_MCP_LOG_STDERR)\n";
+	echo "  --io-mode=MODE         auto|reactor|blocking (KEEPASSXC_MCP_IO_MODE)\n";
+	echo "  --identity=PATH        Identity file path (KEEPASSXC_IDENTITY)\n";
+	echo "  --version              Print version and exit\n";
+	echo "  --help                 Print this help and exit\n";
+	exit(0);
+}
+
+$requiredExtensions = ['sodium'];
+$missing = array_filter($requiredExtensions, fn(string $ext): bool => !extension_loaded($ext));
+if ($missing !== []) {
+	fwrite(STDERR, '[keepassxc-mcp] ERROR: Missing required PHP extension(s): ' . implode(', ', $missing) . "\n");
+	fwrite(STDERR, "  Install the sodium extension for your PHP version (for example: pkg install php84-sodium)\n");
+	exit(1);
+}
+
+try {
+	require_once dirname(__DIR__) . '/system/bootstrap.inc.php';
+} catch (\Throwable $e) {
+	fwrite(STDERR, '[keepassxc-mcp] ERROR: Startup failed: ' . $e->getMessage() . "\n");
+	exit(1);
+}
+
+use Enchilada\Tortilla\ComalEventLoop;
+use Enchilada\Tortilla\StdioTransport;
+use EnchiladaMCP\Logger;
+use EnchiladaMCP\McpServer;
+use KeePassXCMcp\Config\AppConfig;
+use KeePassXCMcp\Protocol\Client;
+use KeePassXCMcp\Protocol\IdentityStore;
+use KeePassXCMcp\Protocol\SocketTransport;
+
+try {
+	$appConfig = AppConfig::fromSettings($SETTINGS ?? null, $argv ?? []);
+	$logger = new Logger(
+		$appConfig->logPath,
+		Logger::levelFromString($appConfig->logLevel) ?? Logger::LEVEL_DEBUG,
+		$appConfig->logStderr,
+		APPLICATION_SLUG
+	);
+	$identityStore = new IdentityStore($appConfig->identityPath);
+	$client = new Client(
+		$appConfig,
+		$identityStore,
+		new SocketTransport(),
+		fn(string $message) => $logger->debug($message)
+	);
+} catch (\Throwable $e) {
+	fwrite(STDERR, '[keepassxc-mcp] ERROR: Configuration error: ' . $e->getMessage() . "\n");
+	exit(1);
+}
+
+if ($appConfig->logPath !== null && @file_put_contents($appConfig->logPath, '', FILE_APPEND) === false) {
+	fwrite(STDERR, "[keepassxc-mcp] WARNING: Log file not writable: {$appConfig->logPath}\n");
+	$logger = new Logger(null, Logger::levelFromString($appConfig->logLevel) ?? Logger::LEVEL_DEBUG, $appConfig->logStderr, APPLICATION_SLUG);
+	$client = new Client(
+		$appConfig,
+		$identityStore,
+		new SocketTransport(),
+		fn(string $message) => $logger->debug($message)
+	);
+}
+
+$logger->info(APPLICATION_NAME . ' ' . APPLICATION_VERSION . ' starting (pid ' . getmypid() . ', php ' . PHP_VERSION . ')');
+$logger->info('Log file: ' . ($appConfig->logPath ?? '(disabled; set KEEPASSXC_MCP_LOG to enable)'));
+
+$server = new McpServer(APPLICATION_SLUG, APPLICATION_VERSION);
+$server->setTitle(APPLICATION_NAME);
+$server->setDescription('KeePassXC password manager integration using the browser integration protocol.');
+$server->setWebsiteUrl(APPLICATION_WEBSITE);
+$server->setLogger($logger);
+
+$instructionsFile = APPLICATION_CONFDIR . 'instructions.txt';
+if (!is_file($instructionsFile)) {
+	$instructionsFile = APPLICATION_ROOT . 'config' . DIRECTORY_SEPARATOR . 'instructions.txt';
+}
+if (is_file($instructionsFile)) {
+	$server->setInstructions((string)file_get_contents($instructionsFile));
+}
+
+$loop = ComalEventLoop::create();
+
+$stdioTransport = new StdioTransport($server->handleRequest(...), $server->tick(...));
+$stdioTransport->setLogger($logger);
+if ($loop !== null) {
+	$stdioTransport->setLoop($loop);
+}
+$server->setNotifier($stdioTransport->sendNotification(...));
+
+if ($appConfig->ioMode !== null) {
+	try {
+		$stdioTransport->setIoMode($appConfig->ioMode);
+	} catch (\InvalidArgumentException $e) {
+		fwrite(STDERR, '[keepassxc-mcp] ERROR: ' . $e->getMessage() . "\n");
+		exit(1);
+	}
+}
+
+enchilada_mcp_register_tools(
+	$server,
+	fn(string $className) => $logger->debug("Registered tools: {$className}"),
+	$client
+);
+
+$logger->info('MCP server started (stdio transport)');
+
+register_shutdown_function(function () use ($client): void {
+	try {
+		$client->disconnect();
+	} catch (\Throwable $e) {
+		// Best effort cleanup on exit.
+	}
+});
+
+$stdioTransport->run();
+$client->disconnect();
+$logger->info('MCP server stopped');

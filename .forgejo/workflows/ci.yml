@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  test:
+    runs-on: FreeBSD
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: doas pkg install -y phpunit11-php84 php84-sodium php84-tokenizer
+
+      - name: Syntax check
+        run: |
+          find bin classes includes libraries system tools tests -name '*.php' -exec php -l {} + 2>&1 | grep -v "^No syntax errors" | grep -v "^$" && exit 1 || true
+          php -l bin/keepassxc-mcp
+
+      - name: Run tests
+        run: phpunit --no-coverage --colors=never
+
+      - name: Build PHAR
+        run: php -d phar.readonly=0 bin/build-phar.php
+
+      - name: PHAR smoke test
+        run: php tests/phar-smoke.php

@@ -1,11 +1,24 @@
-node_modules/
-dist/
-*.js.map
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Build artifacts
+*.phar
+build/
+temp/
+.phpunit.cache/
+
+# Local configuration and secrets
+config/settings.ini
+config/local.conf.php
+config/application.conf.php
+
+# Windows bridge binaries
 *.exe
 *.pdb
-__pycache__/
-*.pyc
-*.egg-info/
-.venv/
-bridge/*.exe
-bridge/*.pdb
+
+# OS
+.DS_Store
+Thumbs.db

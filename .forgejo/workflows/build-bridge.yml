@@ -1,4 +1,4 @@
-name: Build Windows Bridge
+name: Release
 
 on:
   push:
@@ -20,6 +20,18 @@ jobs:
           curl -sLo repo.tar.gz "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_REF_NAME.tar.gz"
           tar xf repo.tar.gz --strip-components=1
           rm repo.tar.gz
+
+      - name: Install PHP test dependencies
+        run: doas pkg install -y phpunit11-php84 php84-sodium php84-tokenizer
+
+      - name: Run PHP tests
+        run: phpunit --no-coverage --colors=never
+
+      - name: Build PHAR
+        run: php -d phar.readonly=0 bin/build-phar.php
+
+      - name: PHAR smoke test
+        run: php tests/phar-smoke.php
 
       # --- Cross-compile with zig (directly on host) ---
       - name: Install zig
@@ -117,7 +129,7 @@ jobs:
 
           # Create release
           RESP=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-            -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"body\":\"## KeePassXC TCP Bridge $TAG\\n\\nCommit: $GITHUB_SHA\\n\\n### Downloads\\n- **kpxc-bridge-${VERSION}-setup.exe** - Windows installer (tray app + firewall rule)\\n- **kpxc-bridge.exe** - Standalone binary\",\"draft\":false,\"prerelease\":false}" \
+            -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"body\":\"## KeePassXC MCP Server $TAG\\n\\nCommit: $GITHUB_SHA\\n\\n### Downloads\\n- **keepassxc-mcp.phar** - PHP MCP server (Enchilada Framework)\\n- **kpxc-bridge-${VERSION}-setup.exe** - Windows bridge installer (tray app + firewall rule)\\n- **kpxc-bridge.exe** - Standalone Windows bridge binary\",\"draft\":false,\"prerelease\":false}" \
             "$BASE_URL/releases")
           echo "Create release response: $RESP"
           RELEASE_ID=$(echo "$RESP" | grep -o '"id":[0-9]*' | head -1 | grep -o '[0-9]*')
@@ -140,3 +152,10 @@ jobs:
             --data-binary @kpxc-bridge.exe \
             "$BASE_URL/releases/$RELEASE_ID/assets?name=kpxc-bridge.exe"
           echo "Uploaded standalone binary"
+
+          # Upload PHP MCP server PHAR
+          curl -s -X POST -H "Authorization: token $FORGEJO_TOKEN" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @keepassxc-mcp.phar \
+            "$BASE_URL/releases/$RELEASE_ID/assets?name=keepassxc-mcp.phar"
+          echo "Uploaded PHAR"

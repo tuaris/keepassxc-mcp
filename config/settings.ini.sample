@@ -1,0 +1,34 @@
+; KeePassXC MCP Server settings
+;
+; Copy to config/settings.ini, or point ENCHILADA_CONF_DIR at a directory
+; containing settings.ini. Environment variables override these values.
+
+[keepassxc]
+; TCP host. When set, the server connects over TCP instead of a Unix socket.
+;host = 192.168.0.1
+; TCP port (used with host, or when no Unix socket is found).
+port = 19455
+; Unix domain socket path. When omitted, common KeePassXC socket locations
+; are auto-detected.
+;socket = /run/user/1000/kpxc_server
+; Persistent association identity file. Defaults to
+; ~/.local/share/keepassxc-mcp/identity.json.
+;identity = ~/.local/share/keepassxc-mcp/identity.json
+; Response timeout in milliseconds.
+timeout = 30000
+; Association prompt timeout in milliseconds.
+associate_timeout = 120000
+; Password generator prompt timeout in milliseconds.
+generate_timeout = 60000
+
+[log]
+; Durable log file path. Logging is disabled unless this is set.
+;file = ~/.local/share/keepassxc-mcp/mcp.log
+; debug, info, or error.
+level = debug
+; Mirror log lines to stderr.
+stderr = false
+
+[transport]
+; auto, reactor, or blocking.
+io_mode = auto

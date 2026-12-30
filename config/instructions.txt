@@ -1,0 +1,17 @@
+KeePassXC MCP Server exposes a KeePassXC database through the KeePassXC browser integration protocol.
+
+Tools:
+- get_logins: look up saved credentials for a URL. KeePassXC matches entries by URL, so a URL is required.
+- get_totp: get the current TOTP code for an entry UUID returned by get_logins.
+- set_login: save or update credentials (provide uuid to update an existing entry).
+- generate_password: open KeePassXC's password generator and return the confirmed password.
+- lock_database: lock the open KeePassXC database.
+- get_database_groups: list the database group tree.
+- get_database_hash: get the current database hash and KeePassXC version.
+- associate: manually create a new association with the currently open database.
+
+Association:
+- The first operation that needs an association creates one when no identity file exists. KeePassXC asks for a connection name once; the identity is saved and reused from then on.
+- The server never re-registers automatically while an identity file exists. If the database is locked or a different database is active, ask the user to unlock or activate the associated database and retry.
+- Never call associate automatically in response to an association error; only call associate when the user explicitly asks for a new association. A cancelled or failed attempt leaves the existing identity untouched.
+- An explicit association prompt can take up to about two minutes, so wait for the user to complete it in KeePassXC.
