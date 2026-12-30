@@ -119,11 +119,11 @@ Configure the MCP server:
 
 ## Windows bridge
 
-A native C bridge is included in `bridge/kpxc-bridge.c`. It runs as a **system tray application**, forwarding TCP connections to the KeePassXC named pipe (`\\.\pipe\org.keepassxc.KeePassXC.BrowserServer`).
+A native C bridge is included in `bridge/kpxc-bridge.c`. It runs as a **system tray application**, forwarding TCP connections to the KeePassXC named pipe (`\\.\pipe\org.keepassxc.KeePassXC.BrowserServer`). The Windows bridge is versioned separately from the PHP MCP server; the latest bridge release is v0.2.3.
 
 **Install via the Windows installer** (recommended):
 
-Download `kpxc-bridge-VERSION-setup.exe` from [Releases](https://pacyworld.dev/pacyworld/keepassxc-mcp/releases). The installer:
+Download `kpxc-bridge-0.2.3-setup.exe` from the [v0.2.3 bridge release](https://pacyworld.dev/pacyworld/keepassxc-mcp/releases/tag/v0.2.3). The installer:
 
 - Installs the bridge to `Program Files\KeePassXC Bridge`
 - Adds a Start Menu shortcut
@@ -133,7 +133,7 @@ Download `kpxc-bridge-VERSION-setup.exe` from [Releases](https://pacyworld.dev/p
 
 **Or run the standalone binary:**
 
-Download `kpxc-bridge.exe` from [Releases](https://pacyworld.dev/pacyworld/keepassxc-mcp/releases).
+Download `kpxc-bridge.exe` from the [v0.2.3 bridge release](https://pacyworld.dev/pacyworld/keepassxc-mcp/releases/tag/v0.2.3).
 
 ```cmd
 kpxc-bridge.exe                     Run as tray app (default)
