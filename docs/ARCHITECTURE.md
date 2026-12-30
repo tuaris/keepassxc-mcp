@@ -63,6 +63,12 @@ user again.
 
 ## Protocol notes
 
+- Frames are parsed as concatenated JSON objects from the socket stream, with
+  leftover bytes kept for the next read. Responses are matched to the
+  requested `action`; unsolicited `database-locked`/`database-unlocked`
+  broadcasts and the empty `{}` acknowledgement before KeePassXC's
+  asynchronous `generate-password` result are skipped. The password result is
+  awaited on the same connection until the dialog is applied or cancelled.
 - Key exchange uses `change-public-keys`; every encrypted request carries
   `action`, `message`, `nonce`, and `clientID`. Responses are decrypted using
   the nonce returned by KeePassXC.

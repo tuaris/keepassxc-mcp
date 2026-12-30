@@ -46,7 +46,7 @@ class ToolsTest extends TestCase
 
 	private function mcpServer(Client $client): McpServer
 	{
-		$server = new McpServer('keepassxc-mcp', '1.0.0');
+		$server = new McpServer('keepassxc-mcp', '1.0.1');
 		enchilada_mcp_register_tools($server, null, $client);
 		return $server;
 	}
@@ -151,6 +151,45 @@ class ToolsTest extends TestCase
 			$this->assertFalse($result['isError'] ?? false);
 			$this->assertSame('No credentials found for this URL.', $result['content'][0]['text'] ?? '');
 			$this->assertSame(0, $server->actionCount('associate'));
+		} finally {
+			$server->stop();
+		}
+	}
+
+	public function testOmittedDefaultGroupFallsBackToFirstRootGroup(): void
+	{
+		[$server, $store] = $this->startServerWithIdentity([
+			'omit_default_group' => true,
+		]);
+		try {
+			$mcp = $this->mcpServer($this->makeClient($server, $store));
+			$result = $this->call($mcp, 'get_database_groups');
+			$text = $result['content'][0]['text'] ?? '';
+			$this->assertStringStartsWith("Default group: Root\n\n", $text);
+			$this->assertStringContainsString('- Root (root-uuid)', $text);
+		} finally {
+			$server->stop();
+		}
+	}
+
+	public function testGetDatabaseHashDescriptionMatchesUpstreamBehavior(): void
+	{
+		$server = new FakeKeePassXC();
+		try {
+			$mcp = $this->mcpServer($this->makeClient($server));
+			$response = $mcp->handleRequest([
+				'jsonrpc' => '2.0',
+				'id' => 1,
+				'method' => 'tools/list',
+			]);
+			$tools = $response['result']['tools'] ?? [];
+			$byName = [];
+			foreach ($tools as $tool) {
+				$byName[$tool['name']] = $tool;
+			}
+			$description = $byName['get_database_hash']['description'] ?? '';
+			$this->assertStringContainsString('root group UUID', $description);
+			$this->assertStringNotContainsString('detecting if the database has changed', $description);
 		} finally {
 			$server->stop();
 		}

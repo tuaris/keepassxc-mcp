@@ -375,4 +375,114 @@ class ClientTest extends TestCase
 			$server->stop();
 		}
 	}
+
+	public function testAsynchronousGeneratePasswordWaitsForResultAndStaysSynced(): void
+	{
+		[$server, $store] = $this->startServerWithIdentity([
+			'generate_password' => 'async-secret',
+			'generate_password_async' => true,
+			'generate_password_delay_us' => 80000,
+		]);
+		try {
+			$client = $this->makeClient($server, $store);
+			$result = $client->generatePassword();
+			$this->assertSame('async-secret', $result['password']);
+			$this->assertSame(1, $server->actionCount('generate-password'));
+
+			// A following request must not consume a stale asynchronous frame.
+			$hash = $client->getDatabaseHash();
+			$this->assertSame('fake-database-hash', $hash['hash']);
+			$this->assertSame(1, $server->actionCount('get-databasehash'));
+		} finally {
+			$server->stop();
+		}
+	}
+
+	public function testAsynchronousGeneratePasswordCancellationKeepsConnectionSynced(): void
+	{
+		[$server, $store] = $this->startServerWithIdentity([
+			'generate_password_async' => true,
+			'generate_password_async_cancel' => true,
+			'generate_password_delay_us' => 30000,
+		]);
+		try {
+			$client = $this->makeClient($server, $store);
+			try {
+				$client->generatePassword();
+				$this->fail('Expected KeePassXCException');
+			} catch (KeePassXCException $e) {
+				$this->assertSame(6, $e->getErrorCode());
+				$this->assertStringContainsString('Action cancelled or denied', $e->getMessage());
+			}
+
+			$hash = $client->getDatabaseHash();
+			$this->assertSame('fake-database-hash', $hash['hash']);
+			$this->assertSame(1, $server->actionCount('generate-password'));
+		} finally {
+			$server->stop();
+		}
+	}
+
+	public function testLockBroadcastIsSkippedAndLockedStateIsReported(): void
+	{
+		[$server, $store] = $this->startServerWithIdentity([
+			'prepend_frames' => [
+				'lock-database' => ['{"action":"database-locked"}'],
+			],
+			'coalesce_prepend' => true,
+		]);
+		try {
+			$client = $this->makeClient($server, $store);
+			$hash = $client->getDatabaseHash();
+			$this->assertSame('fake-database-hash', $hash['hash']);
+
+			$lockResult = $client->lockDatabase();
+			$this->assertSame('true', $lockResult['success']);
+
+			try {
+				$client->getLogins('https://example.com');
+				$this->fail('Expected DatabaseNotOpenException');
+			} catch (DatabaseNotOpenException $e) {
+				$this->assertStringContainsString('locked or not open', $e->getMessage());
+			}
+			$this->assertSame(1, $server->actionCount('lock-database'));
+			$this->assertSame(1, $server->actionCount('get-logins'));
+		} finally {
+			$server->stop();
+		}
+	}
+
+	public function testUnlockBroadcastsAreSkippedWithoutFalseAssociationErrors(): void
+	{
+		[$server, $store] = $this->startServerWithIdentity([
+			'prepend_frames' => [
+				'test-associate' => ['{"action":"database-unlocked"}'],
+				'get-databasehash' => ['{"action":"database-unlocked"}'],
+			],
+			'coalesce_prepend' => true,
+		]);
+		try {
+			$client = $this->makeClient($server, $store);
+			$hash = $client->getDatabaseHash();
+			$this->assertSame('fake-database-hash', $hash['hash']);
+			$this->assertSame(1, $server->actionCount('test-associate'));
+			$this->assertSame(0, $server->actionCount('associate'));
+		} finally {
+			$server->stop();
+		}
+	}
+
+	public function testFragmentedResponseFrameIsReassembled(): void
+	{
+		[$server, $store] = $this->startServerWithIdentity([
+			'fragment_responses' => true,
+		]);
+		try {
+			$client = $this->makeClient($server, $store);
+			$hash = $client->getDatabaseHash();
+			$this->assertSame('fake-database-hash', $hash['hash']);
+		} finally {
+			$server->stop();
+		}
+	}
 }

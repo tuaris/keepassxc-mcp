@@ -12,7 +12,7 @@ Built on the [Enchilada Framework](https://buenapp.org/enchilada) 3.0 with the E
 - **generate_password**: generate a password via KeePassXC's generator
 - **lock_database**: lock the database remotely
 - **get_database_groups**: list the group/folder tree
-- **get_database_hash**: get database hash (detect changes)
+- **get_database_hash**: get KeePassXC's database hash (root group UUID digest) and version
 - **associate**: manually create a new association with the database
 - **One-time association**: the first use prompts once in KeePassXC; later runs reuse the stored identity and never re-register on their own
 - **PHAR deployable**: single-file distribution with no Composer runtime dependencies

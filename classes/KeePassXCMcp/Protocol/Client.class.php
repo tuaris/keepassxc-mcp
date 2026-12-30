@@ -312,7 +312,7 @@ final class Client
 
 		try {
 			$this->transport->writeJson($request);
-			$response = $this->transport->readJson($this->timeoutMs() / 1000);
+			$response = $this->readResponseFor('change-public-keys', $this->timeoutMs());
 		} catch (TransportException|TimeoutException $e) {
 			$this->disconnect();
 			throw $e;
@@ -384,7 +384,7 @@ final class Client
 		$timeoutMs = $timeoutMs ?? $this->timeoutMs();
 		try {
 			$this->transport->writeJson($envelope);
-			$response = $this->transport->readJson($timeoutMs / 1000);
+			$response = $this->readResponseFor($action, $timeoutMs);
 		} catch (TransportException|TimeoutException $e) {
 			$this->disconnect();
 			throw $e;
@@ -414,6 +414,58 @@ final class Client
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Read frames until the response for the requested action arrives.
+	 *
+	 * KeePassXC sends unsolicited database-locked/database-unlocked broadcasts
+	 * to every connected socket, and generate-password first returns an empty
+	 * {} acknowledgement before sending the real encrypted result from the
+	 * dialog. Frames for other actions and empty placeholders are ignored.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private function readResponseFor(string $action, int $timeoutMs): array
+	{
+		$timeoutMs = max(100, $timeoutMs);
+		$deadline = microtime(true) + ($timeoutMs / 1000);
+
+		while (true) {
+			$remainingMs = (int)floor(($deadline - microtime(true)) * 1000);
+			if ($remainingMs <= 0) {
+				throw new TimeoutException('No response from KeePassXC within ' . self::formatSeconds($timeoutMs / 1000) . 's');
+			}
+
+			try {
+				$frame = $this->transport->readJson($remainingMs / 1000);
+			} catch (TimeoutException $e) {
+				throw new TimeoutException('No response from KeePassXC within ' . self::formatSeconds($timeoutMs / 1000) . 's', 0, $e);
+			}
+
+			$frameAction = $frame['action'] ?? null;
+			if ($frameAction === $action) {
+				return $frame;
+			}
+
+			if ($frame === []) {
+				$this->log("Ignoring empty KeePassXC frame while waiting for '{$action}'");
+				continue;
+			}
+
+			if (is_string($frameAction) && $frameAction !== '') {
+				$this->log("Ignoring KeePassXC message for '{$frameAction}' while waiting for '{$action}'");
+				continue;
+			}
+
+			$this->log("Ignoring unrecognized KeePassXC frame while waiting for '{$action}'");
+		}
+	}
+
+	private static function formatSeconds(float $seconds): string
+	{
+		$text = rtrim(rtrim(sprintf('%.3f', $seconds), '0'), '.');
+		return $text === '' ? '0' : $text;
 	}
 
 	/**

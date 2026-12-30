@@ -18,6 +18,9 @@ final class SocketTransport
 	/** @var resource|null */
 	private $stream = null;
 
+	/** @var string Bytes read from the socket not yet returned as a JSON frame */
+	private string $readBuffer = '';
+
 	private int $maxMessageBytes;
 
 	public function __construct(int $maxMessageBytes = 2 * 1024 * 1024)
@@ -90,7 +93,12 @@ final class SocketTransport
 	}
 
 	/**
-	 * Read one JSON object response before the deadline.
+	 * Read one JSON object frame before the deadline.
+	 *
+	 * KeePassXC sends compact JSON frames without a guaranteed delimiter and
+	 * may coalesce several frames in one read (for example a database-locked
+	 * broadcast followed by the lock-database response). Bytes left over after
+	 * a frame are retained for the next call.
 	 *
 	 * @return array<string,mixed>
 	 */
@@ -102,9 +110,13 @@ final class SocketTransport
 
 		$timeoutSeconds = max(0.1, $timeoutSeconds);
 		$deadline = microtime(true) + $timeoutSeconds;
-		$buffer = '';
 
 		while (true) {
+			$frame = $this->extractFrame();
+			if ($frame !== null) {
+				return $frame;
+			}
+
 			$remaining = $deadline - microtime(true);
 			if ($remaining <= 0) {
 				$this->close();
@@ -142,26 +154,84 @@ final class SocketTransport
 				continue;
 			}
 
-			$buffer .= $chunk;
-			if (strlen($buffer) > $this->maxMessageBytes) {
+			$this->readBuffer .= $chunk;
+			if (strlen($this->readBuffer) > $this->maxMessageBytes) {
 				$this->close();
 				throw new ProtocolException('KeePassXC response exceeds maximum size');
 			}
+		}
+	}
 
-			$trimmed = trim($buffer);
-			if ($trimmed === '') {
+	/**
+	 * Extract the next complete JSON object from the read buffer.
+	 *
+	 * @return array<string,mixed>|null
+	 */
+	private function extractFrame(): ?array
+	{
+		$buffer = $this->readBuffer;
+		$length = strlen($buffer);
+		$start = 0;
+		while ($start < $length && self::isWhitespace($buffer[$start])) {
+			$start++;
+		}
+		if ($start >= $length) {
+			$this->readBuffer = '';
+			return null;
+		}
+		if ($start > 0) {
+			$buffer = substr($buffer, $start);
+			$length = strlen($buffer);
+			$start = 0;
+		}
+
+		if ($buffer[0] !== '{') {
+			$this->close();
+			throw new ProtocolException('KeePassXC returned an unexpected JSON frame');
+		}
+
+		$depth = 0;
+		$inString = false;
+		$escaped = false;
+		for ($i = 0; $i < $length; $i++) {
+			$char = $buffer[$i];
+			if ($inString) {
+				if ($escaped) {
+					$escaped = false;
+				} elseif ($char === '\\') {
+					$escaped = true;
+				} elseif ($char === '"') {
+					$inString = false;
+				}
 				continue;
 			}
 
-			$decoded = json_decode($trimmed, true);
-			if (json_last_error() === JSON_ERROR_NONE) {
-				if (!is_array($decoded)) {
-					$this->close();
-					throw new ProtocolException('KeePassXC returned a non-object JSON response');
+			if ($char === '"') {
+				$inString = true;
+			} elseif ($char === '{') {
+				$depth++;
+			} elseif ($char === '}') {
+				$depth--;
+				if ($depth === 0) {
+					$frameText = substr($buffer, 0, $i + 1);
+					$this->readBuffer = substr($buffer, $i + 1);
+					$decoded = json_decode($frameText, true);
+					if (!is_array($decoded)) {
+						$this->close();
+						throw new ProtocolException('KeePassXC returned an invalid JSON frame');
+					}
+					return $decoded;
 				}
-				return $decoded;
 			}
 		}
+
+		$this->readBuffer = $buffer;
+		return null;
+	}
+
+	private static function isWhitespace(string $char): bool
+	{
+		return $char === ' ' || $char === "\t" || $char === "\r" || $char === "\n";
 	}
 
 	public function close(): void
@@ -170,6 +240,7 @@ final class SocketTransport
 			@fclose($this->stream);
 		}
 		$this->stream = null;
+		$this->readBuffer = '';
 	}
 
 	private static function formatSeconds(float $seconds): string

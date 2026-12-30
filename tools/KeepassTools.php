@@ -241,19 +241,29 @@ class KeepassTools
 		}
 
 		$lines = [];
+		$firstRootName = null;
 		foreach ($groups as $group) {
 			if (is_array($group)) {
 				$lines[] = $this->formatGroup($group, 0);
+				if ($firstRootName === null && isset($group['name'])) {
+					$firstRootName = self::stringValue($group['name']);
+				}
 			}
 		}
 		$tree = $lines !== [] ? implode("\n", $lines) : 'No groups';
-		$default = self::stringValue($result['defaultGroup'] ?? 'N/A');
+
+		$default = $result['defaultGroup'] ?? null;
+		if (!is_string($default) || trim($default) === '') {
+			$default = ($firstRootName !== null && $firstRootName !== 'N/A' && $firstRootName !== '')
+				? $firstRootName
+				: 'N/A';
+		}
 		return ToolResult::text("Default group: {$default}\n\n{$tree}");
 	}
 
 	#[McpTool(
 		name: 'get_database_hash',
-		description: 'Get the SHA-256 hash of the current KeePassXC database. Useful for detecting if the database has changed.',
+		description: "Get KeePassXC's database hash (SHA-256 of the database root group UUID) and KeePassXC version. This identifies the database; entry changes do not change the hash.",
 		inputSchema: [
 			'type' => 'object',
 			'properties' => new stdClass(),

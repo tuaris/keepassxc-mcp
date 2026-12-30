@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.1 - 2026-12-30
+
+### Fixed
+
+- `generate_password` now waits for KeePassXC's asynchronous password result
+  after the initial empty acknowledgement, returns the applied password, and
+  surfaces cancellation as an error without leaving a stale response on the
+  connection.
+- Socket framing now parses concatenated JSON objects incrementally and
+  retains trailing bytes for the next read. Unsolicited
+  `database-locked`/`database-unlocked` broadcasts are skipped while waiting
+  for the response matching the requested action, fixing lock/unlock
+  desynchronization and false association errors.
+- `get_database_groups` derives the default group name from the first root
+  group when KeePassXC does not send `defaultGroup`, instead of printing
+  `N/A`.
+- Corrected the `get_database_hash` description and instructions: KeePassXC
+  hashes the root group UUID, so entry changes do not alter the hash.
+
 ## 1.0.0 - 2026-12-28
 
 ### Changed

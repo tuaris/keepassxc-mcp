@@ -7,7 +7,7 @@ Tools:
 - generate_password: open KeePassXC's password generator and return the confirmed password.
 - lock_database: lock the open KeePassXC database.
 - get_database_groups: list the database group tree.
-- get_database_hash: get the current database hash and KeePassXC version.
+- get_database_hash: get KeePassXC's database hash (SHA-256 of the root group UUID) and KeePassXC version. Entry changes do not alter this hash.
 - associate: manually create a new association with the currently open database.
 
 Association:

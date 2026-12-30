@@ -61,11 +61,37 @@ $writeLog = static function (array $entry) use ($logPath): void {
 	@file_put_contents($logPath, json_encode($entry, JSON_UNESCAPED_SLASHES) . "\n", FILE_APPEND | LOCK_EX);
 };
 
-$writeMessage = static function ($connection, array $message): void {
-	$encoded = json_encode($message, JSON_UNESCAPED_SLASHES);
-	if ($encoded !== false) {
-		@fwrite($connection, $encoded . "\n");
+$writeMessage = static function ($connection, array $message) use ($config): void {
+	$action = is_string($message['action'] ?? null) ? $message['action'] : '';
+	$prefix = '';
+	$frames = $config['prepend_frames'][$action] ?? [];
+	if (is_array($frames)) {
+		foreach ($frames as $frame) {
+			if (is_string($frame)) {
+				$prefix .= $frame;
+			}
+		}
 	}
+
+	$encoded = json_encode($message, JSON_UNESCAPED_SLASHES);
+	if ($encoded === false) {
+		return;
+	}
+	$encoded .= "\n";
+
+	if ($prefix !== '' && empty($config['coalesce_prepend'])) {
+		@fwrite($connection, $prefix);
+		$prefix = '';
+	}
+	$payload = $prefix . $encoded;
+	if (!empty($config['fragment_responses']) && strlen($payload) > 2) {
+		$split = (int)floor(strlen($payload) / 2);
+		@fwrite($connection, substr($payload, 0, $split));
+		usleep(20000);
+		@fwrite($connection, substr($payload, $split));
+		return;
+	}
+	@fwrite($connection, $payload);
 };
 
 $readMessage = static function ($connection): ?array {
@@ -293,6 +319,16 @@ while (true) {
 					$writeError($connection, $action, (int)$config['generate_password_error_code']);
 					break;
 				}
+				if (!empty($config['generate_password_async'])) {
+					// KeePassXC acknowledges the request with {} and sends the real
+					// encrypted result or cancellation error asynchronously.
+					@fwrite($connection, "{}\n");
+					usleep((int)($config['generate_password_delay_us'] ?? 50000));
+					if (!empty($config['generate_password_async_cancel'])) {
+						$writeError($connection, $action, 6);
+						break;
+					}
+				}
 				$writeEncrypted($connection, $action, $boxKeypair, $nonceRaw, [
 					'password' => (string)($config['generate_password'] ?? 'fake-password'),
 				]);
@@ -323,10 +359,11 @@ while (true) {
 						]],
 					];
 				}
-				$writeEncrypted($connection, $action, $boxKeypair, $nonceRaw, [
-					'groups' => $groups,
-					'defaultGroup' => (string)($config['default_group'] ?? 'Root'),
-				]);
+				$params = ['groups' => $groups];
+				if (empty($config['omit_default_group'])) {
+					$params['defaultGroup'] = (string)($config['default_group'] ?? 'Root');
+				}
+				$writeEncrypted($connection, $action, $boxKeypair, $nonceRaw, $params);
 				break;
 
 			case 'get-databasehash':

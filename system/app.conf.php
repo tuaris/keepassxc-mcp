@@ -7,7 +7,7 @@
 define('APPLICATION_NAME', 'KeePassXC MCP Server');
 define('APPLICATION_SLUG', 'keepassxc-mcp');
 define('APPLICATION_WEBSITE', 'https://pacyworld.dev/pacyworld/keepassxc-mcp');
-define('APPLICATION_VERSION', '1.0.0');
+define('APPLICATION_VERSION', '1.0.1');
 
 define('APPLICATION_ROOT', dirname(__DIR__) . DIRECTORY_SEPARATOR);
 define('APPLICATION_CONFDIR', rtrim((getenv('ENCHILADA_CONF_DIR') ?: (@$MULTISITE_CONFDIR ?: APPLICATION_ROOT . 'config')), '/\\') . DIRECTORY_SEPARATOR);
